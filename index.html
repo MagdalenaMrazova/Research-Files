@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8" />
+<title>Quantitative Methods Game</title>
+<style>
+  body, html { margin:0; padding:0; height:100%; background:#fff; }
+  canvas { display:block; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+// --- Configuration ---
+const TOTAL_QUESTIONS = 50; // total pool size
+const QUESTIONS_PER_GAME = 12;
+const POINTS_PER_CORRECT = 20;
+const PENALTY_EACH_WRONG = 5; // after first wrong
+
+// Sample question pool (extend to 50 as needed)
+const QUESTION_POOL = [
+  {q:"Jaký test je vhodný pro porovnání průměrů dvou nezávislých skupin?",
+   opts:["t-test pro nezávislé vzorky","ANOVA","Chi‑kvadrát test","Mann‑Whitney U test"],
+   a:0,
+   expl:"t‑test pro nezávislé vzorky porovnává průměry dvou nezávislých skupin."},
+  {q:"Jaký test používáte pro testování závislosti dvou kategoriálních proměnných?",
+   opts:["t-test","ANOVA","Chi‑kvadrát test nezávislosti","Pearsonova korelace"],
+   a:2,
+   expl:"Chi‑kvadrát test nezávislosti testuje vztah mezi dvěma kategoriálními proměnnými."},
+  {q:"Který test je vhodný pro porovnání více než dvou skupin?",
+   opts:["t-test","ANOVA","Chi‑kvadrát test","Mann‑Whitney"],
+   a:1,
+   expl:"ANOVA (analysis of variance) porovnává průměry více než dvou skupin."},
+  {q:"Když data nejsou normálně rozložena, který ne‑parametrický test můžete použít místo t‑testu?",
+   opts:["Mann‑Whitney U test","Leveneho test","Kolmogorov‑Smirnov test","Fisherův test"],
+   a:0,
+   expl:"Mann‑Whitney U test je ne‑parametrický ekvivalent t‑testu pro nezávislé vzorky."},
+  {q:"Jaký test použijete k ověření homogenity variancí před ANOVA?",
+   opts:["Leveneho test","Bartlettův test","Shapiro‑Wilk test","t‑test"],
+   a:0,
+   expl:"Leveneho test (nebo Bartlettův) se používá k testování rovnosti variancí."}
+  // …add more up to 50 …
+];
+
+let gameQuestions = [];
+let currentIdx = 0;
+let score = 0;
+let wrongStreak = 0; // counts wrong answers after first
+let usedHints = 0;
+let showExplanation = false;
+let explanationText = "";
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+function resize(){canvas.width=window.innerWidth;canvas.height=window.innerHeight;draw();}
+window.addEventListener('resize',resize);resize();
+
+function startGame(){
+  const shuffled = QUESTION_POOL.slice().sort(()=>Math.random()-0.5);
+  gameQuestions = shuffled.slice(0, QUESTIONS_PER_GAME);
+  currentIdx = 0;score=0;wrongStreak=0;usedHints=0;showExplanation=false;draw();
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // background
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  // header bar dark blue
+  const headerH=60;
+  ctx.fillStyle='#003366';
+  ctx.fillRect(0,0,canvas.width,headerH);
+  ctx.fillStyle='#fff';
+  ctx.font='24px sans-serif';
+  ctx.textAlign='left';
+  ctx.textBaseline='middle';
+  ctx.fillText('Quantitative Methods Game',20,headerH/2);
+  ctx.textAlign='right';
+  ctx.fillText('Score: '+score,canvas.width-20,headerH/2);
+
+  if(currentIdx>=gameQuestions.length){
+    // end screen
+    ctx.fillStyle='#003366';
+    ctx.font='30px sans-serif';
+    ctx.textAlign='center';
+    ctx.fillText('Konec hry!',canvas.width/2,canvas.height/2-40);
+    ctx.font='24px sans-serif';
+    ctx.fillText('Celkové skóre: '+score,canvas.width/2,canvas.height/2);
+    if(score>=240) ctx.fillText('Získali jste 3 nápovědy!',canvas.width/2,canvas.height/2+40);
+    else if(score>=200) ctx.fillText('Ukážeme 2 špatně zvolené odpovědi.',canvas.width/2,canvas.height/2+40);
+    ctx.fillText('Klikněte pro novou hru.',canvas.width/2,canvas.height/2+100);
+    return;
+  }
+
+  const q=gameQuestions[currentIdx];
+  const startY=headerH+40;
+  ctx.fillStyle='#000';
+  ctx.font='20px sans-serif';
+  ctx.textAlign='left';
+  ctx.fillText('Otázka '+(currentIdx+1)+': '+q.q,20,startY);
+
+  // options layout
+  const optH=50; const gap=20; const optW=canvas.width-40; const optStartY=startY+40;
+  const visibleOpts = q.visibleOpts || q.opts.map((t,i)=>({text:t,index:i,visible:true}));
+  q.visibleOpts = visibleOpts; // keep reference
+  visibleOpts.forEach((o,i)=>{
+    if(!o.visible) return;
+    const y=optStartY+i*(optH+gap);
+    let bg='#e0e0e0';
+    if(showExplanation){
+      bg = (o.index===q.a)?'#90ee90':'#ffcccc';
+    }
+    ctx.fillStyle=bg; ctx.fillRect(20,y,optW,optH);
+    ctx.fillStyle='#000'; ctx.font='18px sans-serif';
+    ctx.textBaseline='middle';
+    ctx.fillText(o.text,30,y+optH/2);
+  });
+
+  // hint button if not used
+  if(!q.hintUsed && usedHints<3){
+    const btnW=100, btnH=40; const btnX=canvas.width-120; const btnY=canvas.height-70;
+    ctx.fillStyle='#003366'; ctx.fillRect(btnX,btnY,btnW,btnH);
+    ctx.fillStyle='#fff'; ctx.font='16px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('Nápověda',btnX+btnW/2,btnY+btnH/2);
+    q.hintBtn={x:btnX,y:btnY,w:btnW,h:btnH};
+  } else { q.hintBtn=null; }
+
+  if(showExplanation){
+    ctx.fillStyle='#f9f9f9'; ctx.fillRect(20,canvas.height-150,canvas.width-40,120);
+    ctx.fillStyle='#000'; ctx.font='16px sans-serif'; ctx.textAlign='left';
+    ctx.fillText(explanationText,30,canvas.height-130);
+    ctx.fillText('Klikněte kdekoliv pro pokračování.',30,canvas.height-80);
+  }
+}
+
+canvas.addEventListener('click',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const x=e.clientX-rect.left, clickY=e.clientY-rect.top;
+
+  if(currentIdx>=gameQuestions.length){ startGame(); return; }
+  const q=gameQuestions[currentIdx];
+  const headerH=60; const startY=headerH+40; const optH=50; const gap=20; const optStartY=startY+40;
+
+  if(showExplanation){ showExplanation=false; currentIdx++; draw(); return; }
+
+  // hint button click
+  if(q.hintBtn && x>q.hintBtn.x && x<q.hintBtn.x+q.hintBtn.w && clickY>q.hintBtn.y && clickY<q.hintBtn.y+q.hintBtn.h){
+    if(!q.hintUsed && usedHints<3){
+      const wrongIdx=q.opts.map((_,i)=>i).filter(i=>i!==q.a);
+      const hide=wrongIdx.sort(()=>Math.random()-0.5).slice(0,2);
+      q.visibleOpts=q.opts.map((t,i)=>({text:t,index:i,visible:!hide.includes(i)}));
+      q.hintUsed=true; usedHints++; draw();
+    }
+    return;
+  }
+
+  // option click detection
+  const opts=q.visibleOpts;
+  for(let i=0;i<opts.length;i++){
+    const o=opts[i]; if(!o.visible) continue;
+    const y=optStartY+i*(optH+gap);
+    if(x>=20 && x<=canvas.width-20 && clickY>=y && clickY<=y+optH){
+      if(o.index===q.a){
+        score+=POINTS_PER_CORRECT;
+        explanationText='Správně! '+q.expl;
+      } else {
+        if(wrongStreak===0){ /* first wrong, no penalty */ }
+        else { score=Math.max(0,score-PENALTY_EACH_WRONG); }
+        wrongStreak++;
+        explanationText='Špatná odpověď. '+q.expl+' Správná: '+q.opts[q.a];
+      }
+      showExplanation=true; draw();
+      return;
+    }
+  }
+});
+
+startGame();
+</script>
+</body>
+</html>
